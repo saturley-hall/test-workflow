@@ -1,0 +1,20 @@
+name: Say hi
+
+on:
+  workflow_call:
+    inputs:
+      origin:
+        description: PR origin produced by the classifier (fork or canonical)
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  hi:
+    name: Hi (${{ inputs.origin }})
+    if: inputs.origin == 'fork' || inputs.origin == 'canonical'
+    runs-on: ${{ inputs.origin == 'fork' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    steps:
+      - name: Say hi
+        run: echo hi

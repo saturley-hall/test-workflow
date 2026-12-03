@@ -1,0 +1,52 @@
+name: Classify PR
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+
+permissions: {}
+
+concurrency:
+  group: classify-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  classify:
+    # Reconcile manual origin-label changes; ignore unrelated label events.
+    if: >-
+      github.event.action != 'labeled' && github.event.action != 'unlabeled' ||
+      github.event.label.name == 'from-fork' || github.event.label.name == 'from-canonical'
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: write
+    outputs:
+      origin: ${{ steps.classify.outputs.origin }}
+    steps:
+      # Use trusted event metadata only; never check out the PR's code here.
+      - name: Classify and label PR
+        id: classify
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const origin = pr.head.repo.id === pr.base.repo.id ? 'canonical' : 'fork';
+            const label = `from-${origin}`;
+            const opposite = origin === 'fork' ? 'from-canonical' : 'from-fork';
+            const issue = { ...context.repo, issue_number: pr.number };
+
+            await github.rest.issues.addLabels({ ...issue, labels: [label] });
+            try {
+              await github.rest.issues.removeLabel({ ...issue, name: opposite });
+            } catch (error) {
+              if (error.status !== 404) throw error;
+            }
+
+            // Labels are display-only. Only this metadata-derived output selects a runner.
+            core.setOutput('origin', origin);
+            core.info(`PR #${pr.number}: ${label}`);
+
+  say-hi:
+    needs: classify
+    uses: ./.github/workflows/say-hi.yml
+    with:
+      origin: ${{ needs.classify.outputs.origin }}
