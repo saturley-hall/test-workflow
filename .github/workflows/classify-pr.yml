@@ -2,6 +2,7 @@ name: Classify PR
 
 on:
   pull_request_target:
+    branches: [main]
     types: [opened, reopened, synchronize]
 
 permissions: {}
@@ -15,28 +16,44 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       origin: ${{ steps.classify.outputs.origin }}
+      runner-class: ${{ steps.classify.outputs.runner-class }}
     steps:
-      # Use trusted event metadata only; never check out the PR's code here.
+      # This code comes from the trusted main branch, never the PR checkout.
       - name: Classify PR
         id: classify
-        env:
-          IS_FORK: ${{ github.event.pull_request.head.repo.id != github.event.pull_request.base.repo.id }}
-          RESULT_DIR: ${{ runner.temp }}/pr-classification
         run: |
-          if [ "$IS_FORK" = "true" ]; then
-            origin=fork
-          else
-            origin=canonical
-          fi
-          echo "origin=$origin" >> "$GITHUB_OUTPUT"
-          mkdir -p "$RESULT_DIR"
-          printf '%s\n' "$origin" > "$RESULT_DIR/origin.txt"
+          python3 - <<'PYTHON'
+          import json
+          import os
+          from pathlib import Path
 
-      # Job outputs do not cross workflow_run boundaries; publish the same value.
+          pr = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["pull_request"]
+          origin = "canonical" if pr["head"]["repo"]["id"] == pr["base"]["repo"]["id"] else "fork"
+          runner_class = "arm64" if origin == "canonical" else "amd64"
+          result = {
+              "schema_version": 1,
+              "repository_id": pr["base"]["repo"]["id"],
+              "pr_number": pr["number"],
+              "head_sha": pr["head"]["sha"],
+              "head_repository_id": pr["head"]["repo"]["id"],
+              "base_ref": pr["base"]["ref"],
+              "origin": origin,
+              "runner_class": runner_class,
+              "classifier_run_id": int(os.environ["GITHUB_RUN_ID"]),
+              "classifier_run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
+          }
+          result_dir = Path(os.environ["RUNNER_TEMP"]) / "pr-classification"
+          result_dir.mkdir(parents=True, exist_ok=True)
+          (result_dir / "classification.json").write_text(json.dumps(result))
+          artifact_name = f"pr-classification-{pr['number']}-{pr['head']['sha']}-{result['classifier_run_attempt']}"
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"origin={origin}\nrunner-class={runner_class}\nartifact-name={artifact_name}\n")
+          PYTHON
+
       - name: Upload classification
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: pr-classification
-          path: ${{ runner.temp }}/pr-classification/origin.txt
+          name: ${{ steps.classify.outputs.artifact-name }}
+          path: ${{ runner.temp }}/pr-classification/classification.json
           if-no-files-found: error
           retention-days: 1

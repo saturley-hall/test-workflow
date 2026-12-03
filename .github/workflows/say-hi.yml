@@ -1,55 +1,46 @@
 name: Say hi
 
 on:
-  workflow_run:
-    workflows: [Classify PR]
-    types: [completed]
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize]
 
 permissions: {}
 
 jobs:
   classification:
-    # Only consume a successful run of the trusted PR-target classifier.
-    if: >-
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'pull_request_target' &&
-      github.event.workflow_run.path == '.github/workflows/classify-pr.yml'
+    # This workflow is PR-editable. This selector is convenience, not enforcement.
     runs-on: ubuntu-24.04
     permissions:
       actions: read
+      contents: read
+      pull-requests: read
     outputs:
-      origin: ${{ steps.validate.outputs.origin }}
+      origin: ${{ steps.select.outputs.origin }}
+      runner-class: ${{ steps.select.outputs.runner-class }}
+      runner: ${{ steps.select.outputs.runner }}
     steps:
-      - name: Download classification from triggering run
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - name: Check out PR version of the consumer
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          name: pr-classification
-          path: ${{ runner.temp }}/pr-classification
-          github-token: ${{ github.token }}
-          repository: ${{ github.repository }}
-          run-id: ${{ github.event.workflow_run.id }}
+          persist-credentials: false
 
-      - name: Validate classification
-        id: validate
+      - name: Wait for trusted classification
+        id: select
         env:
-          RESULT_FILE: ${{ runner.temp }}/pr-classification/origin.txt
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
         run: |
-          python3 - <<'PYTHON'
-          import os
-          from pathlib import Path
-
-          result = Path(os.environ["RESULT_FILE"]).read_bytes()
-          if result not in (b"fork\n", b"canonical\n"):
-              raise SystemExit("Invalid classification artifact")
-          origin = result.decode("ascii").strip()
-          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              output.write(f"origin={origin}\n")
-          PYTHON
+          python3 .github/scripts/classification.py select \
+            --repository "$REPOSITORY" --run-id "$RUN_ID" \
+            --wait-seconds 180 --github-output "$GITHUB_OUTPUT"
 
   hi:
     needs: classification
     name: Hi (${{ needs.classification.outputs.origin }})
-    runs-on: ${{ needs.classification.outputs.origin == 'fork' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ needs.classification.outputs.runner }}
     steps:
+      # A PR can edit this step or runs-on; a self-hosted hook must enforce the pool.
       - name: Say hi
         run: echo hi
