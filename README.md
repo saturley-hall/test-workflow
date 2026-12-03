@@ -8,3 +8,5 @@ Two GitHub Actions workflows demonstrate routing pull requests by their source r
 The reusable workflow runs within the caller's workflow run, so no artifacts or cross-run output transfer are needed. Runner selection uses the classifier output, not editable PR labels. Neither workflow checks out or executes PR code, and only the classification job receives permission to write PR labels.
 
 GitHub does not support per-label permissions: users with label access can still add or remove these labels. The classifier corrects manual edits when the corresponding event is processed; a manually added label never authorizes a runner choice. Label edits made with the workflow's `GITHUB_TOKEN` do not trigger another run. Keep direct pushes to the default branch restricted to trusted maintainers, since the workflow definitions are the trust boundary.
+
+Temporary canonical routing verification.
