@@ -2,7 +2,7 @@ name: Classify PR
 
 on:
   pull_request_target:
-    types: [opened, reopened, synchronize, labeled, unlabeled]
+    types: [opened, reopened, synchronize]
 
 permissions: {}
 
@@ -12,41 +12,31 @@ concurrency:
 
 jobs:
   classify:
-    # Reconcile manual origin-label changes; ignore unrelated label events.
-    if: >-
-      github.event.action != 'labeled' && github.event.action != 'unlabeled' ||
-      github.event.label.name == 'from-fork' || github.event.label.name == 'from-canonical'
     runs-on: ubuntu-24.04
-    permissions:
-      pull-requests: write
     outputs:
       origin: ${{ steps.classify.outputs.origin }}
     steps:
       # Use trusted event metadata only; never check out the PR's code here.
-      - name: Classify and label PR
+      - name: Classify PR
         id: classify
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          IS_FORK: ${{ github.event.pull_request.head.repo.id != github.event.pull_request.base.repo.id }}
+          RESULT_DIR: ${{ runner.temp }}/pr-classification
+        run: |
+          if [ "$IS_FORK" = "true" ]; then
+            origin=fork
+          else
+            origin=canonical
+          fi
+          echo "origin=$origin" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RESULT_DIR"
+          printf '%s\n' "$origin" > "$RESULT_DIR/origin.txt"
+
+      # Job outputs do not cross workflow_run boundaries; publish the same value.
+      - name: Upload classification
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          script: |
-            const pr = context.payload.pull_request;
-            const origin = pr.head.repo.id === pr.base.repo.id ? 'canonical' : 'fork';
-            const label = `from-${origin}`;
-            const opposite = origin === 'fork' ? 'from-canonical' : 'from-fork';
-            const issue = { ...context.repo, issue_number: pr.number };
-
-            await github.rest.issues.addLabels({ ...issue, labels: [label] });
-            try {
-              await github.rest.issues.removeLabel({ ...issue, name: opposite });
-            } catch (error) {
-              if (error.status !== 404) throw error;
-            }
-
-            // Labels are display-only. Only this metadata-derived output selects a runner.
-            core.setOutput('origin', origin);
-            core.info(`PR #${pr.number}: ${label}`);
-
-  say-hi:
-    needs: classify
-    uses: ./.github/workflows/say-hi.yml
-    with:
-      origin: ${{ needs.classify.outputs.origin }}
+          name: pr-classification
+          path: ${{ runner.temp }}/pr-classification/origin.txt
+          if-no-files-found: error
+          retention-days: 1

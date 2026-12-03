@@ -1,12 +1,12 @@
 # test-workflow
 
-Two GitHub Actions workflows demonstrate routing pull requests by their source repository.
+Two GitHub Actions workflows demonstrate routing pull requests by their source repository, without labels.
 
-1. `classify-pr.yml` runs on `pull_request_target` for opened, reopened, and updated PRs, and reconciles edits to either origin label. It compares the head and base repository IDs, applies `from-fork` or `from-canonical`, removes the opposite label, and outputs the origin. Forks of this repository are accepted automatically.
-2. `say-hi.yml` is a reusable workflow called after classification using that output. Fork PRs run on `ubuntu-24.04` (AMD64); canonical PRs run on `ubuntu-24.04-arm` (ARM64). Its only step prints `hi`.
+1. `classify-pr.yml` runs on `pull_request_target` for opened, reopened, and updated PRs. It compares head and base repository IDs, outputs `fork` or `canonical`, and uploads the same value as the `pr-classification` artifact. Forks of this repository are accepted automatically.
+2. `say-hi.yml` runs independently through `workflow_run` when `Classify PR` completes. It requires a successful `pull_request_target` run from `.github/workflows/classify-pr.yml`, downloads the artifact from that exact run in this repository, validates the value, and exposes it as a job output. A dependent job uses that output to select `ubuntu-24.04` (AMD64) for forks or `ubuntu-24.04-arm` (ARM64) for canonical PRs, then prints `hi`.
 
-The reusable workflow runs within the caller's workflow run, so no artifacts or cross-run output transfer are needed. Runner selection uses the classifier output, not editable PR labels. Neither workflow checks out or executes PR code, and only the classification job receives permission to write PR labels.
+GitHub does not expose job outputs across workflow runs. The artifact transports the classifier output between runs; it is read as data and never executed. Missing or invalid artifacts fail the classification reader and prevent the `hi` job from running. Artifacts expire after one day, so a later rerun may require rerunning the classifier first.
 
-GitHub does not support per-label permissions: users with label access can still add or remove these labels. The classifier corrects manual edits when the corresponding event is processed; a manually added label never authorizes a runner choice. Label edits made with the workflow's `GITHUB_TOKEN` do not trigger another run. Keep direct pushes to the default branch restricted to trusted maintainers, since the workflow definitions are the trust boundary.
+Neither workflow checks out or executes PR code, uses PR labels, or receives label-write permissions. Only the artifact reader has `actions: read`; other jobs have no repository permissions. The `workflow_run` receiver must exist on the default branch. Keep direct pushes to that branch restricted to trusted maintainers, since the workflow definitions are the trust boundary.
 
 The repository has an active Actions event policy allowing `pull_request_target` specifically for `.github/workflows/classify-pr.yml`. GitHub blocks this event by default on public repositories; configure an equivalent policy when copying this setup.

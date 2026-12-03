@@ -1,20 +1,55 @@
 name: Say hi
 
 on:
-  workflow_call:
-    inputs:
-      origin:
-        description: PR origin produced by the classifier (fork or canonical)
-        required: true
-        type: string
+  workflow_run:
+    workflows: [Classify PR]
+    types: [completed]
 
 permissions: {}
 
 jobs:
+  classification:
+    # Only consume a successful run of the trusted PR-target classifier.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request_target' &&
+      github.event.workflow_run.path == '.github/workflows/classify-pr.yml'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    outputs:
+      origin: ${{ steps.validate.outputs.origin }}
+    steps:
+      - name: Download classification from triggering run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: pr-classification
+          path: ${{ runner.temp }}/pr-classification
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.workflow_run.id }}
+
+      - name: Validate classification
+        id: validate
+        env:
+          RESULT_FILE: ${{ runner.temp }}/pr-classification/origin.txt
+        run: |
+          python3 - <<'PYTHON'
+          import os
+          from pathlib import Path
+
+          result = Path(os.environ["RESULT_FILE"]).read_bytes()
+          if result not in (b"fork\n", b"canonical\n"):
+              raise SystemExit("Invalid classification artifact")
+          origin = result.decode("ascii").strip()
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"origin={origin}\n")
+          PYTHON
+
   hi:
-    name: Hi (${{ inputs.origin }})
-    if: inputs.origin == 'fork' || inputs.origin == 'canonical'
-    runs-on: ${{ inputs.origin == 'fork' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    needs: classification
+    name: Hi (${{ needs.classification.outputs.origin }})
+    runs-on: ${{ needs.classification.outputs.origin == 'fork' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
     steps:
       - name: Say hi
         run: echo hi
