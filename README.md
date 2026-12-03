@@ -10,3 +10,5 @@ GitHub does not expose job outputs across workflow runs. The artifact transports
 Neither workflow checks out or executes PR code, uses PR labels, or receives label-write permissions. Only the artifact reader has `actions: read`; other jobs have no repository permissions. The `workflow_run` receiver must exist on the default branch. Keep direct pushes to that branch restricted to trusted maintainers, since the workflow definitions are the trust boundary.
 
 The repository has an active Actions event policy allowing `pull_request_target` specifically for `.github/workflows/classify-pr.yml`. GitHub blocks this event by default on public repositories; configure an equivalent policy when copying this setup.
+
+Temporary verification of workflow_run routing.
