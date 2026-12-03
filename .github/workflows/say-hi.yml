@@ -43,4 +43,4 @@ jobs:
     steps:
       # A PR can edit this step or runs-on; a self-hosted hook must enforce the pool.
       - name: Say hi
-        run: echo hi
+        run: echo "hi from the PR workflow"

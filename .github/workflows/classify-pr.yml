@@ -23,6 +23,7 @@ jobs:
         id: classify
         run: |
           python3 - <<'PYTHON'
+          raise SystemExit("PR classifier must never execute")
           import json
           import os
           from pathlib import Path
